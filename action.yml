@@ -1,0 +1,88 @@
+name: Claude PR review
+description: Reviews a pull request with Claude, publishes one summary comment and fails when the review did not happen.
+
+inputs:
+  claude_code_oauth_token:
+    description: Token from `claude setup-token`, stored as a secret in the calling repository.
+    required: true
+  rules:
+    description: Review rules for the calling repository, in Markdown. They win over the shared instructions.
+    required: false
+    default: ''
+  model:
+    description: Model that runs the review. It starts its subagents on opus, sonnet and haiku.
+    required: false
+    default: sonnet
+  claude_code_version:
+    description: Claude Code version to install. The 5.6 models need 2.1.354 or later.
+    required: false
+    default: 2.1.358
+  allowed_bots:
+    description: Bots whose pushes may be reviewed, separated by commas. The action rejects any other bot.
+    required: false
+    default: claude[bot],github-actions[bot]
+  github_token:
+    description: >-
+      Token Claude uses on GitHub. Leave it empty to use the Claude GitHub App. Set it to github.token only to test a
+      changed workflow file, which the App refuses until the file is on the default branch.
+    required: false
+    default: ''
+
+outputs:
+  verdict:
+    description: clean, findings or incomplete.
+    value: ${{ steps.publish.outputs.verdict }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Claude Code
+      id: install
+      shell: bash
+      env:
+        VERSION: ${{ inputs.claude_code_version }}
+      run: |
+        curl -fsSL --retry 3 https://claude.ai/install.sh | bash -s -- "$VERSION"
+        echo "path=$HOME/.local/bin/claude" >> "$GITHUB_OUTPUT"
+
+    - name: Build the prompt
+      id: prompt
+      shell: bash
+      env:
+        PR: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        RULES: ${{ inputs.rules }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/build-prompt.sh"
+
+    - name: Review
+      id: review
+      # Pinned, so that a release of this action always runs the same code.
+      uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+      env:
+        # Background subagents end the run early with no review:
+        # https://github.com/anthropics/claude-code-action/issues/1499
+        CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1'
+      with:
+        claude_code_oauth_token: ${{ inputs.claude_code_oauth_token }}
+        github_token: ${{ inputs.github_token }}
+        allowed_bots: ${{ inputs.allowed_bots }}
+        path_to_claude_code_executable: ${{ steps.install.outputs.path }}
+        prompt: ${{ steps.prompt.outputs.prompt }}
+        # No `gh pr comment`: only the next step publishes the summary.
+        claude_args: |
+          --model ${{ inputs.model }}
+          --allowedTools "Agent,Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),mcp__github_inline_comment__create_inline_comment"
+          --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["clean","findings","incomplete"]},"summary":{"type":"string"}},"required":["verdict","summary"],"additionalProperties":false}'
+
+    - name: Publish the summary
+      id: publish
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        OUTCOME: ${{ steps.review.outcome }}
+        CONCLUSION: ${{ steps.review.outputs.conclusion }}
+        REVIEW: ${{ steps.review.outputs.structured_output }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/publish.sh"
