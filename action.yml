@@ -27,6 +27,12 @@ inputs:
       changed workflow file, which the App refuses until the file is on the default branch.
     required: false
     default: ''
+  show_full_output:
+    description: >-
+      Set to true to log every message and tool call, for example to see which calls were denied. The log then holds
+      whatever Claude read, so use it only to debug, and never in a public repository.
+    required: false
+    default: 'false'
 
 outputs:
   verdict:
@@ -67,6 +73,7 @@ runs:
         github_token: ${{ inputs.github_token }}
         allowed_bots: ${{ inputs.allowed_bots }}
         path_to_claude_code_executable: ${{ steps.install.outputs.path }}
+        show_full_output: ${{ inputs.show_full_output }}
         prompt: ${{ steps.prompt.outputs.prompt }}
         # No `gh pr comment`: only the next step publishes the summary.
         claude_args: |
