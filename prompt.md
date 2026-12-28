@@ -13,14 +13,15 @@ is denied, and so is running code: check by reading. Tell every subagent both of
 2. Find the project rules: the root `CLAUDE.md`, any `CLAUDE.md` in a directory that holds a changed file, the documents
    these name as rules, and the repository rules at the end of this prompt. A `CLAUDE.md` applies only to files in its own
    directory and below. If there are no rules, review for bugs only.
-3. Launch these four subagents in parallel. Give each one the pull request's number, title and description, the paths of
-   the rule files, and the "What to report" section below.
+3. Launch these four subagents in parallel. They don't see this prompt, so give each one the pull request's number, title
+   and description, the paths of the rule files, and the full text of the "What to report" section and of the repository
+   rules, if there are any.
    - Two `sonnet` subagents check the change against the project rules, independently of each other.
    - One `opus` subagent looks for bugs in the diff itself.
    - One `opus` subagent looks for bugs, security problems and wrong logic in how the changed code works with the code
      around it.
 4. For each issue they return, launch a subagent that tries to prove it wrong by reading the code: `opus` for bugs,
-   `sonnet` for rule violations. Drop every issue that it can't confirm.
+   `sonnet` for rule violations. Give it the same context as in step 3. Drop every issue that it can't confirm.
 5. Compare the result with the earlier summary, if the pull request has one. It is the comment by `github-actions` that
    starts with `<!-- claude-pr-review -->`. If that review was incomplete, use the part after
    `<!-- last complete review -->`. The summary describes older code, so check each issue it lists against the current
